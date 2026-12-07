@@ -6,6 +6,7 @@ import com.zys.dto.Result;
 import com.zys.entity.ShopType;
 import com.zys.mapper.ShopTypeMapper;
 import com.zys.service.IShopTypeService;
+import com.zys.utils.CacheClient;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -38,31 +39,31 @@ public class ShopTypeServiceImpl extends ServiceImpl<ShopTypeMapper, ShopType> i
     @Resource
     private StringRedisTemplate stringRedisTemplate;
 
+    @Resource
+    private CacheClient cacheClient;
+
     @Override
     public Result queryTypeList() {
-        String key = SHOP_TYPE_CACHE_KEY;
-        // 1. 从 Redis 查询商户类型缓存
-        List<String> shopTypeJsonList = stringRedisTemplate.opsForList().range(key, 0, -1);
-        // 2. 判断缓存是否存在
-        if (CollectionUtil.isNotEmpty(shopTypeJsonList)) {
-            // 3. 反序列化后返回
-            List<ShopType> shopTypes = shopTypeJsonList.stream()
+        List<ShopType> shopTypes = cacheClient.getLocal(SHOP_TYPE_CACHE_KEY, this::loadTypes);
+        return CollectionUtil.isEmpty(shopTypes) ? Result.fail("商户类型不存在") : Result.ok(shopTypes);
+    }
+
+    private List<ShopType> loadTypes() {
+        List<String> jsonList = stringRedisTemplate.opsForList().range(SHOP_TYPE_CACHE_KEY, 0, -1);
+        if (CollectionUtil.isNotEmpty(jsonList)) {
+            return jsonList.stream()
                     .map(json -> JSONUtil.toBean(json, ShopType.class))
                     .collect(Collectors.toList());
-            return Result.ok(shopTypes);
         }
-        // 4. 缓存未命中，按 sort 升序查询数据库
+
         List<ShopType> shopTypes = query().orderByAsc("sort").list();
-        // 5. 没有商户类型时返回错误
-        if (CollectionUtil.isEmpty(shopTypes)) {
-            return Result.fail("商户类型不存在");
+        if (CollectionUtil.isNotEmpty(shopTypes)) {
+            List<String> args = new ArrayList<>(shopTypes.size() + 1);
+            args.add(Long.toString(TimeUnit.MINUTES.toSeconds(SHOP_TYPE_CACHE_TTL)));
+            shopTypes.forEach(shopType -> args.add(JSONUtil.toJsonStr(shopType)));
+            stringRedisTemplate.execute(CACHE_SHOP_TYPES_SCRIPT, Collections.singletonList(SHOP_TYPE_CACHE_KEY),
+                    args.toArray());
         }
-        // 6. 按查询顺序写入 Redis，并设置有效期
-        List<String> args = new ArrayList<>(shopTypes.size() + 1);
-        args.add(Long.toString(TimeUnit.MINUTES.toSeconds(SHOP_TYPE_CACHE_TTL)));
-        shopTypes.forEach(shopType -> args.add(JSONUtil.toJsonStr(shopType)));
-        stringRedisTemplate.execute(CACHE_SHOP_TYPES_SCRIPT, Collections.singletonList(key), args.toArray());
-        // 7. 返回数据
-        return Result.ok(shopTypes);
+        return shopTypes;
     }
 }
