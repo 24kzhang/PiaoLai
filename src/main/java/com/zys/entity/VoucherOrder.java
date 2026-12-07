@@ -73,5 +73,8 @@ public class VoucherOrder implements Serializable {
      */
     private LocalDateTime updateTime;
 
+    /** 关单后是否已回补缓存库存。 */
+    private Boolean stockReleased;
+
 
 }
