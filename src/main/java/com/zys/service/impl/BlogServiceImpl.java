@@ -14,6 +14,7 @@ import com.zys.mapper.BlogMapper;
 import com.zys.service.IBlogService;
 import com.zys.service.IFollowService;
 import com.zys.service.IUserService;
+import com.zys.service.RecService;
 import com.zys.utils.SystemConstants;
 import com.zys.utils.UserHolder;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -45,6 +46,9 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
 
     @Resource
     private IFollowService followService;
+
+    @Resource
+    private RecService recService;
 
     @Override
     public Result queryHotBlog(Integer current) {
@@ -104,6 +108,7 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
             // 3.2.保存用户到Redis的set集合  zadd key value score
             if (isSuccess) {
                 stringRedisTemplate.opsForZSet().add(key, userId.toString(), System.currentTimeMillis());
+                recService.recordBlogLike(userId, id, true);
             }
         } else {
             // 4.如果已点赞，取消点赞
@@ -112,6 +117,7 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
             // 4.2.把用户从Redis的set集合移除
             if (isSuccess) {
                 stringRedisTemplate.opsForZSet().remove(key, userId.toString());
+                recService.recordBlogLike(userId, id, false);
             }
         }
         return Result.ok();

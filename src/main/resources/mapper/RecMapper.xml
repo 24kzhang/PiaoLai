@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zys.mapper.RecMapper">
+    <sql id="venueCategory">
+        CASE
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '音乐节|音乐嘉年华' THEN 'festival'
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '电影|影院|影城|影展' THEN 'film'
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '脱口秀|单口喜剧|即兴喜剧|喜剧' THEN 'comedy'
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '话剧|歌剧|音乐剧|舞台剧|芭蕾|剧场|剧院' THEN 'theater'
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '展览|艺术展|摄影展|美术馆|博物馆' THEN 'exhibit'
+            WHEN CONCAT_WS(' ', t.name, s.name) REGEXP '演唱会|音乐会|音乐厅|体育馆|奥体中心' THEN 'concert'
+        END
+    </sql>
+
+    <sql id="titleCategory">
+        CASE
+            WHEN v.title REGEXP '音乐节|音乐嘉年华' THEN 'festival'
+            WHEN v.title REGEXP '电影|影展|观影' THEN 'film'
+            WHEN v.title REGEXP '脱口秀|单口喜剧|即兴喜剧|喜剧专场' THEN 'comedy'
+            WHEN v.title REGEXP '话剧|歌剧|音乐剧|舞台剧|芭蕾|舞蹈剧' THEN 'theater'
+            WHEN v.title REGEXP '展览|艺术展|摄影展' THEN 'exhibit'
+            WHEN v.title REGEXP '演唱会|音乐会|巡演' THEN 'concert'
+        END
+    </sql>
+
+    <sql id="category">
+        COALESCE(e.category, <include refid="titleCategory"/>, <include refid="venueCategory"/>)
+    </sql>
+
+    <sql id="ticket">
+        (
+            e.voucher_id IS NOT NULL OR (
+                v.title NOT REGEXP '代金券|优惠券|抵扣券|折扣券|兑换券|小食|停车券'
+                AND (
+                    (<include refid="titleCategory"/>) IS NOT NULL
+                    OR (v.title REGEXP '票|场次|专场|放映|演出' AND (<include refid="venueCategory"/>) IS NOT NULL)
+                )
+            )
+        )
+    </sql>
+
+    <sql id="venues">
+        JOIN tb_shop s ON s.id = v.shop_id
+        LEFT JOIN tb_shop_type t ON t.id = s.type_id
+        LEFT JOIN tb_ticket_event e ON e.voucher_id = v.id
+    </sql>
+
+    <select id="purchases" resultType="com.zys.dto.RecSignal">
+        SELECT s.id AS shopId, <include refid="category"/> AS category, o.pay_time AS happenedAt, 6 AS weight
+        FROM tb_voucher_order o
+        JOIN tb_voucher v ON v.id = o.voucher_id
+        <include refid="venues"/>
+        WHERE o.user_id = #{userId} AND o.status IN (2, 3) AND o.pay_time &gt;= #{since}
+          AND <include refid="ticket"/>
+        ORDER BY o.pay_time DESC
+        LIMIT 100
+    </select>
+
+    <select id="ticketSignals" resultType="com.zys.dto.RecSignal">
+        SELECT s.id AS shopId, <include refid="category"/> AS category, x.happened_at AS happenedAt,
+               CASE WHEN x.action = 'favorite' THEN 3 ELSE 1 END AS weight
+        FROM tb_rec_signal x
+        JOIN tb_voucher v ON v.id = x.target_id
+        <include refid="venues"/>
+        WHERE x.user_id = #{userId} AND x.action IN ('favorite', 'view')
+          AND x.happened_at &gt;= #{since}
+        ORDER BY x.happened_at DESC
+        LIMIT 100
+    </select>
+
+    <select id="blogSignals" resultType="com.zys.dto.RecSignal">
+        SELECT s.id AS shopId, <include refid="venueCategory"/> AS category, b.happened_at AS happenedAt, b.weight
+        FROM (
+            SELECT shop_id, happened_at, weight
+            FROM (
+                (SELECT shop_id, create_time AS happened_at, 3 AS weight FROM tb_blog
+                 WHERE user_id = #{userId} AND create_time &gt;= #{since}
+                 ORDER BY create_time DESC LIMIT 60)
+                UNION ALL
+                (SELECT p.shop_id, c.create_time AS happened_at, 2 AS weight
+                 FROM tb_blog_comments c JOIN tb_blog p ON p.id = c.blog_id
+                 WHERE c.user_id = #{userId} AND c.status = 0 AND c.create_time &gt;= #{since}
+                 ORDER BY c.create_time DESC LIMIT 60)
+                UNION ALL
+                (SELECT p.shop_id, x.happened_at, 2 AS weight
+                 FROM tb_rec_signal x JOIN tb_blog p ON p.id = x.target_id
+                 WHERE x.user_id = #{userId} AND x.action = 'blog_like' AND x.happened_at &gt;= #{since}
+                 ORDER BY x.happened_at DESC LIMIT 60)
+            ) signals
+            ORDER BY happened_at DESC
+            LIMIT 100
+        ) b
+        JOIN tb_shop s ON s.id = b.shop_id
+        LEFT JOIN tb_shop_type t ON t.id = s.type_id
+        WHERE (<include refid="venueCategory"/>) IS NOT NULL
+    </select>
+
+    <sql id="distance">
+        (6371 * ACOS(LEAST(1, GREATEST(-1,
+            SIN(RADIANS(s.y)) * SIN(RADIANS(#{f.lat}))
+            + COS(RADIANS(s.y)) * COS(RADIANS(#{f.lat})) * COS(RADIANS(s.x - #{f.lng}))
+        ))))
+    </sql>
+
+    <select id="candidates" resultType="com.zys.dto.RecItem">
+        SELECT v.id AS voucherId, s.id AS shopId, v.title, s.name AS venue, s.address, s.images,
+               COALESCE(e.city, #{f.city}) AS city, <include refid="category"/> AS category,
+               e.event_key AS eventKey, v.pay_value AS payValue, sv.stock, e.starts_at AS startsAt,
+               e.ends_at AS endsAt, sv.begin_time AS saleBegin, sv.end_time AS saleEnd,
+               COALESCE(v.create_time, sv.begin_time) AS listedAt
+               <if test="f.lng != null">, <include refid="distance"/> AS distanceKm</if>
+               <if test="route == 'hot'">, COALESCE(h.sales, 0) AS sales</if>
+        FROM tb_seckill_voucher sv
+        JOIN tb_voucher v ON v.id = sv.voucher_id
+        <include refid="venues"/>
+        <if test="route == 'hot'">
+            JOIN (
+                SELECT voucher_id, COUNT(*) AS sales FROM tb_voucher_order
+                WHERE pay_time &gt;= #{f.hotSince} AND status IN (2, 3)
+                GROUP BY voucher_id
+            ) h ON h.voucher_id = v.id
+        </if>
+        WHERE v.type = 1 AND v.status = 1 AND sv.stock &gt; 0
+          AND sv.begin_time &lt;= #{f.now} AND sv.end_time &gt; #{f.now}
+          AND (e.voucher_id IS NULL OR COALESCE(e.ends_at, e.starts_at) &gt; #{f.now})
+          AND <include refid="ticket"/>
+        <if test="f.userId != null">
+            AND NOT EXISTS (
+                SELECT 1 FROM tb_voucher_order o
+                WHERE o.user_id = #{f.userId} AND o.voucher_id = v.id AND o.status IN (2, 3)
+            )
+        </if>
+        <if test="f.city != null">
+            AND (e.city IN (#{f.city}, CONCAT(#{f.city}, '市')) OR (e.voucher_id IS NULL AND (
+                LOCATE(#{f.city}, s.address) = 1 OR LOCATE(CONCAT('省', #{f.city}), s.address) &gt; 0
+                OR LOCATE(#{f.city}, s.name) = 1 OR s.area = #{f.city}
+            )))
+        </if>
+        <if test="f.from != null">AND COALESCE(e.ends_at, e.starts_at) &gt;= #{f.from}</if>
+        <if test="f.to != null">AND e.starts_at &lt;= #{f.to}</if>
+        <if test="f.lng != null">
+            AND s.x BETWEEN -180 AND 180 AND s.y BETWEEN -90 AND 90
+            AND <include refid="distance"/> &lt;= #{f.radiusKm}
+        </if>
+        <if test="route == 'interest'">
+            <trim prefix="AND (" suffix=")" prefixOverrides="OR ">
+                <if test="categories.size() > 0">
+                    <include refid="category"/> IN
+                    <foreach item="category" collection="categories" open="(" close=")" separator=",">#{category}</foreach>
+                </if>
+                <if test="shops.size() > 0">
+                    OR s.id IN
+                    <foreach item="shopId" collection="shops" open="(" close=")" separator=",">#{shopId}</foreach>
+                </if>
+            </trim>
+        </if>
+        ORDER BY
+        <choose>
+            <when test="route == 'near'">distanceKm ASC,</when>
+            <when test="route == 'hot'">sales DESC,</when>
+        </choose>
+        listedAt DESC, v.id DESC
+        LIMIT #{take}
+    </select>
+
+    <select id="ticketExists" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM tb_voucher v
+            <include refid="venues"/>
+            WHERE v.id = #{voucherId} AND v.type = 1 AND v.status = 1
+              AND <include refid="ticket"/>
+        )
+    </select>
+
+    <insert id="saveTicketSignal">
+        INSERT INTO tb_rec_signal (user_id, action, target_id, happened_at)
+        VALUES (#{userId}, #{action}, #{targetId}, #{now})
+        ON DUPLICATE KEY UPDATE happened_at = VALUES(happened_at)
+    </insert>
+
+    <insert id="saveBlogLike">
+        INSERT INTO tb_rec_signal (user_id, action, target_id, happened_at)
+        VALUES (#{userId}, 'blog_like', #{targetId}, #{now})
+        ON DUPLICATE KEY UPDATE happened_at = VALUES(happened_at)
+    </insert>
+
+    <delete id="removeBlogLike">
+        DELETE FROM tb_rec_signal WHERE user_id = #{userId} AND action = 'blog_like' AND target_id = #{targetId}
+    </delete>
+</mapper>
