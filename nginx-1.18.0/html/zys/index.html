@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在票来发现演唱会、脱口秀、音乐剧、电影、展览与音乐节。">
+  <meta name="theme-color" content="#fbf9f5">
+  <title>票来 · 发现精彩现场</title>
+  <link rel="icon" href="./assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="./css/tickets.css">
+  <script type="module" src="./js/tickets.js"></script>
+</head>
+<body>
+  <a class="skip" href="#tickets">跳到票务列表</a>
+  <header class="header">
+    <div class="wrap header-row">
+      <a class="brand" href="./" aria-label="票来首页"><span class="brand-mark" aria-hidden="true"></span>票来</a>
+      <button class="city plain" type="button" data-action="cities" aria-haspopup="dialog">
+        <span class="icon pin" aria-hidden="true"></span><span id="current-city">全国</span><span class="icon down" aria-hidden="true"></span>
+      </button>
+      <nav class="nav" aria-label="主导航">
+        <a class="active" href="./">首页</a>
+        <a href="#tickets" data-action="browse">全部票务</a>
+      </nav>
+      <form class="search" id="search-form" role="search">
+        <button class="plain" type="submit" aria-label="搜索"><span class="icon magnify" aria-hidden="true"></span></button>
+        <input id="search" name="q" type="search" maxlength="80" placeholder="搜索演出、电影、场馆" aria-label="搜索演出、电影、场馆">
+      </form>
+      <button class="plain orders-link" type="button" data-action="orders"><span class="icon orders-icon" aria-hidden="true"></span><span>我的订单</span></button>
+      <button class="button primary account-link" type="button" data-action="account"><span class="icon person" aria-hidden="true"></span><span id="account-label">登录</span></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-art" aria-hidden="true"></div>
+      <div class="hero-copy">
+        <div class="hero-tag"><span></span>本周推荐</div>
+        <h1 id="hero-title">好戏，<br><em>就在现场。</em></h1>
+        <p>从一场演唱会，到一部好电影。</p>
+        <a class="button primary" href="#tickets" data-action="browse">逛逛热门场次 <span class="icon right" aria-hidden="true"></span></a>
+      </div>
+      <button class="hero-feature" type="button" data-action="detail" data-id="neon">
+        <span>演唱会精选</span>
+        <strong>霓虹回声巡演</strong>
+        <span class="icon diagonal" aria-hidden="true"></span>
+      </button>
+    </section>
+
+    <section class="categories" aria-label="按票务分类筛选" id="categories"></section>
+
+    <section class="catalog" id="tickets" aria-labelledby="catalog-title">
+      <div class="catalog-head">
+        <div>
+          <h2 id="catalog-title">热门场次</h2>
+          <p id="catalog-caption">发现近期演出、电影和展览</p>
+        </div>
+        <div class="catalog-actions">
+          <button class="plain live-toggle" type="button" id="live-toggle" data-action="live" aria-pressed="false"><span></span>仅看可购</button>
+          <label class="select-control">
+            <span class="sr-only">场次排序</span>
+            <select id="sort">
+              <option value="recommended">推荐排序</option>
+              <option value="price-asc">价格从低到高</option>
+              <option value="price-desc">价格从高到低</option>
+            </select>
+            <span class="icon down" aria-hidden="true"></span>
+          </label>
+        </div>
+      </div>
+      <div id="catalog-status" role="status" aria-live="polite"></div>
+      <div class="cards" id="cards"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-row">
+      <a class="brand" href="./" aria-label="票来首页"><span class="brand-mark" aria-hidden="true"></span>票来</a>
+      <a href="#tickets">查看票务 <span class="icon diagonal" aria-hidden="true"></span></a>
+    </div>
+  </footer>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <button class="icon-button close" type="button" data-action="close" aria-label="关闭窗口"><span class="icon cross" aria-hidden="true"></span></button>
+    <div id="dialog-body"></div>
+  </dialog>
+  <noscript><p class="noscript">请开启浏览器的脚本功能以浏览场次和购票。</p></noscript>
+</body>
+</html>
