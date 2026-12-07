@@ -3,6 +3,7 @@ package com.zys.controller;
 
 import com.zys.dto.Result;
 import com.zys.entity.Voucher;
+import com.zys.limit.RateLimit;
 import com.zys.service.IVoucherService;
 import org.springframework.web.bind.annotation.*;
 
@@ -46,6 +47,7 @@ public class VoucherController {
      * @param shopId 店铺id
      * @return 优惠券列表
      */
+    @RateLimit(global = 1500, ip = 120, user = 100)
     @GetMapping("/list/{shopId}")
     public Result queryVoucherOfShop(@PathVariable("shopId") Long shopId) {
        return voucherService.queryVoucherOfShop(shopId);
