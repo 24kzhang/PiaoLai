@@ -7,6 +7,7 @@ import com.zys.entity.VoucherOrder;
 import com.zys.mapper.VoucherOrderMapper;
 import com.zys.service.ISeckillVoucherService;
 import com.zys.service.IVoucherOrderService;
+import com.zys.service.RecService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.zys.utils.RedisIdWorker;
 import com.zys.utils.SimpleRedisLock;
@@ -15,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.aop.framework.AopContext;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.stream.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,6 +30,7 @@ import javax.annotation.Resource;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -42,6 +45,14 @@ import java.util.concurrent.Executors;
 @Slf4j
 @Service
 public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, VoucherOrder> implements IVoucherOrderService {
+
+    private static final int UNPAID = 1;
+    private static final int PAID = 2;
+
+    @Resource
+    private RecService recService;
+    @Value("${ticket.order.pay-timeout-minutes:15}")
+    private long payTimeoutMinutes;
 
     @Resource
     private ISeckillVoucherService seckillVoucherService;
@@ -170,6 +181,53 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         }
     }
 
+
+    @Override
+    public Result queryOrder(Long orderId) {
+        VoucherOrder order = findOwnOrder(orderId, UserHolder.getUser().getId());
+        return order == null ? Result.fail("订单不存在或仍在创建") : Result.ok(orderDetails(order));
+    }
+
+    @Override
+    public Result payOrder(Long orderId) {
+        Long userId = UserHolder.getUser().getId();
+        LocalDateTime now = LocalDateTime.now();
+        // 只更新仍在支付期限内的未支付订单。
+        boolean updated = update().eq("id", orderId).eq("user_id", userId).eq("status", UNPAID)
+                .gt("create_time", cutoff(now))
+                .set("status", PAID).set("pay_time", now).set("update_time", now).update();
+        if (updated) {
+            recService.invalidate(userId);
+        }
+
+        VoucherOrder order = findOwnOrder(orderId, userId);
+        if (order == null) {
+            return Result.fail("订单不存在或仍在创建");
+        }
+        if (!Integer.valueOf(PAID).equals(order.getStatus())) {
+            return Result.fail("订单已超过支付期限或无法支付");
+        }
+        return Result.ok(orderDetails(order));
+    }
+
+    private VoucherOrder findOwnOrder(Long orderId, Long userId) {
+        return query().eq("id", orderId).eq("user_id", userId).one();
+    }
+
+    private Map<String, Object> orderDetails(VoucherOrder order) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("id", order.getId().toString());
+        details.put("voucherId", order.getVoucherId().toString());
+        details.put("status", order.getStatus());
+        details.put("createTime", order.getCreateTime());
+        details.put("expireTime", order.getCreateTime().plusMinutes(payTimeoutMinutes));
+        details.put("payTime", order.getPayTime());
+        return details;
+    }
+
+    private LocalDateTime cutoff(LocalDateTime now) {
+        return now.minusMinutes(payTimeoutMinutes);
+    }
 
     private IVoucherOrderService proxy;
     @Override
